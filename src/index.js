@@ -248,6 +248,9 @@ class AtmoceCloudPlatform {
         this.forcedChargePowerKw
       );
       this.services.gridChargePower = powerService;
+      this.log(
+        `Forced grid charge enabled: power range 0.5-${this.forcedChargeMaxPowerKw} kW (forcedChargeMaxPowerKw=${this.config.forcedChargeMaxPowerKw === undefined ? 'not set, default 5' : this.config.forcedChargeMaxPowerKw}), current ${this.forcedChargePowerKw} kW, target ${this.forcedChargeTargetSoc}%, max duration ${this.forcedChargeMaxDurationMinutes} min, gateway ${this.config.gatewayHost}`
+      );
       accessories.push(
         new AtmoceAccessory('Atmoce Grid Charge Power', powerService)
       );
