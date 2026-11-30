@@ -139,8 +139,7 @@ sudo systemctl restart homebridge
 | `enableForcedCharge` | No | Set to `true` to add the **Atmoce Grid Charge** switch. Default: `false` |
 | `gatewayHost` | If forced charge | Local IP address of your Atmoce gateway (e.g. `192.168.1.50`) |
 | `gatewayPort` | No | Modbus TCP port. Default: `502` |
-| `forcedChargePowerKw` | No | **Initial** forced charge power in kW. Default: `3`. It can then be changed from the Home app with the **Atmoce Grid Charge Power** thermostat, and the last value is remembered |
-| `forcedChargeMaxPowerKw` | No | Upper limit of the power setpoint in the Home app, in kW. Default: `5`, max `7` |
+| `forcedChargeMaxPowerKw` | No | Upper limit of the charge power you can set in the Home app, in kW. Default: `5`, max `7` |
 | `forcedChargeTargetSocPercent` | No | The forced charge stops when the battery reaches this level. Default: `80` |
 | `forcedChargeMaxDurationMinutes` | No | Safety limit enforced by the gateway itself. Default: `360` (max `1440`) |
 | `showBattery` | No | Set to `false` to hide all battery accessories (battery, level, charge, discharge). Default: `true` |
@@ -175,7 +174,6 @@ nc -vz 192.168.1.50 502
   "encryptedPassword": "BASE64_PASSWORD",
   "enableForcedCharge": true,
   "gatewayHost": "192.168.1.50",
-  "forcedChargePowerKw": 3,
   "forcedChargeMaxPowerKw": 5,
   "forcedChargeTargetSocPercent": 80,
   "forcedChargeMaxDurationMinutes": 360
@@ -190,7 +188,7 @@ The **Atmoce Grid Charge Power** accessory is a thermostat used as a power setpo
 - **Current temperature** = battery charge power actually measured, read locally from the gateway over Modbus, in kW. It shows the real charge power whatever its source (forced charge or the automatic mode), and `0` when the battery is not charging.
 - **Off / Heat** = the same as the **Atmoce Grid Charge** switch (Heat means force charging).
 
-The setpoint is remembered when Homebridge restarts. If you change it while a forced charge is running, the plugin sends the new power to the gateway right away. The target battery level (`forcedChargeTargetSocPercent`) stays in the plugin configuration.
+The setpoint starts at 3 kW and is then remembered when Homebridge restarts. If you change it while a forced charge is running, the plugin sends the new power to the gateway right away. The target battery level (`forcedChargeTargetSocPercent`) stays in the plugin configuration.
 
 ### Off-peak automations
 
@@ -203,7 +201,7 @@ Use automations in the Home app. For example, with two off-peak periods and a di
 
 ### Important notes
 
-- The charge power **adds to your house consumption**. Keep `forcedChargePowerKw` low enough not to exceed the subscribed power of your electricity contract.
+- The charge power **adds to your house consumption**. Keep the power (and `forcedChargeMaxPowerKw`) low enough not to exceed the subscribed power of your electricity contract.
 - The power is set by this plugin (Home app thermostat), it does not use the "max grid charge power" configured in the Atmoce portal.
 - The charge stops when the battery reaches `forcedChargeTargetSocPercent`, or after `forcedChargeMaxDurationMinutes` (enforced by the gateway even if Homebridge stops).
 - The plugin never changes the work mode of your station (self-powered, AI or time-of-use) in the Atmoce portal.

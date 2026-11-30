@@ -63,8 +63,9 @@ class AtmoceCloudPlatform {
       Math.max(Number(this.config.forcedChargeMaxPowerKw || 5), 0.5),
       7
     );
-    // forcedChargePowerKw is the initial value; the HomeKit thermostat changes
-    // it afterwards and the last value is remembered across restarts.
+    // The power is set from the HomeKit thermostat and remembered across
+    // restarts. Before the first change it starts at 3 kW (or at the legacy
+    // forcedChargePowerKw value of older configs, no longer documented).
     this.forcedChargePowerKw = this.clampPower(
       Number(this.config.forcedChargePowerKw || 3)
     );
