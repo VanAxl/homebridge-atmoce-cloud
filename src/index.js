@@ -85,6 +85,10 @@ class AtmoceCloudPlatform {
       // No saved value yet: keep the configured one.
     }
     this.currentChargeKw = 0;
+    // Extra Modbus re-reads after a command, so the thermostat shows the real
+    // power within seconds instead of waiting for the next 60 s cycle.
+    this.quickSyncDelaysMs = [8000, 25000];
+    this.quickSyncTimers = [];
     this.forcedChargeTargetSoc = Math.min(
       Math.max(Number(this.config.forcedChargeTargetSocPercent || 80), 1),
       100
@@ -220,7 +224,7 @@ class AtmoceCloudPlatform {
       // Thermostat used as a power setpoint: the target "temperature" is the
       // charge power in kW, the current "temperature" is the measured battery
       // charge power in kW, and Off/Heat mirrors the switch.
-      const powerService = new Service.Thermostat('Atmoce Grid Charge Power');
+      const powerService = new Service.Thermostat('Atmoce Charge Power');
       powerService
         .getCharacteristic(Characteristic.TargetTemperature)
         .setProps({
@@ -252,7 +256,7 @@ class AtmoceCloudPlatform {
         `Forced grid charge enabled: power range 0.5-${this.forcedChargeMaxPowerKw} kW (forcedChargeMaxPowerKw=${this.config.forcedChargeMaxPowerKw === undefined ? 'not set, default 5' : this.config.forcedChargeMaxPowerKw}), current ${this.forcedChargePowerKw} kW, target ${this.forcedChargeTargetSoc}%, max duration ${this.forcedChargeMaxDurationMinutes} min, gateway ${this.config.gatewayHost}`
       );
       accessories.push(
-        new AtmoceAccessory('Atmoce Grid Charge Power', powerService)
+        new AtmoceAccessory('Atmoce Charge Power', powerService)
       );
     }
 
@@ -286,6 +290,7 @@ class AtmoceCloudPlatform {
         this.forcedChargeActive = false;
       }
       this.publishForcedChargeState();
+      this.scheduleQuickSync();
     } catch (e) {
       this.log.error('Forced grid charge command failed: ' + e.message);
       throw e;
@@ -317,6 +322,15 @@ class AtmoceCloudPlatform {
     if (this.forcedChargeActive) {
       await this.setForcedCharge(true);
     }
+  }
+
+  scheduleQuickSync() {
+    this.quickSyncTimers.forEach((t) => clearTimeout(t));
+    this.quickSyncTimers = this.quickSyncDelaysMs.map((delay) => {
+      const timer = setTimeout(() => this.syncForcedCharge(), delay);
+      if (timer.unref) timer.unref();
+      return timer;
+    });
   }
 
   publishForcedChargeState() {

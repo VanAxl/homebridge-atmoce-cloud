@@ -44,7 +44,7 @@ This plugin connects to the Atmoce Cloud web API, automatically logs in, discove
 | Atmoce Battery Charge | LightSensor | `storagePower` while charging | W, exposed as lux |
 | Atmoce Battery Discharge | LightSensor | `storagePower` while discharging | W, exposed as lux |
 | Atmoce Grid Charge | Switch | Modbus forced charge | On = force charging from the grid. Only if `enableForcedCharge` is `true` |
-| Atmoce Grid Charge Power | Thermostat | Modbus forced charge power | Target = charge power, current = measured battery charge power (Modbus). `1 °C` = `1 kW`. Only if `enableForcedCharge` is `true` |
+| Atmoce Charge Power | Thermostat | Modbus forced charge power | Target = charge power, current = measured battery charge power (Modbus). `1 °C` = `1 kW`. Only if `enableForcedCharge` is `true` |
 
 The four battery accessories (Battery, Battery Level, Battery Charge, Battery Discharge) are not created if `showBattery` is `false`.
 
@@ -182,21 +182,23 @@ nc -vz 192.168.1.50 502
 
 ### Charge power from the Home app
 
-The **Atmoce Grid Charge Power** accessory is a thermostat used as a power setpoint, because HomeKit has no power control:
+The **Atmoce Charge Power** accessory is a thermostat used as a power setpoint, because HomeKit has no power control:
 
 - **Target temperature** = charge power in kW (`3.5 °` means `3.5 kW`), from `0.5` to `forcedChargeMaxPowerKw`, in steps of `0.5`.
 - **Current temperature** = battery charge power actually measured, read locally from the gateway over Modbus, in kW. It shows the real charge power whatever its source (forced charge or the automatic mode), and `0` when the battery is not charging.
 - **Off / Heat** = the same as the **Atmoce Grid Charge** switch (Heat means force charging).
 
-The setpoint starts at 3 kW and is then remembered when Homebridge restarts. If you change it while a forced charge is running, the plugin sends the new power to the gateway right away. The target battery level (`forcedChargeTargetSocPercent`) stays in the plugin configuration.
+The setpoint starts at 3 kW and is then remembered when Homebridge restarts. The measured value is re-read from the gateway a few seconds after each command, then every refresh cycle. If you change it while a forced charge is running, the plugin sends the new power to the gateway right away. The target battery level (`forcedChargeTargetSocPercent`) stays in the plugin configuration.
+
+> **Upgrading from 1.3.0 – 1.3.2:** this accessory was named "Atmoce Grid Charge Power" and was renamed so that the Home app takes its new power range into account. Remove the old tile in Home (it shows as not responding) and update your automations to use **Atmoce Charge Power**.
 
 ### Off-peak automations
 
 Use automations in the Home app. For example, with two off-peak periods and a different power for each:
 
-- at `01:00` → set **Atmoce Grid Charge Power** to `2 °` and turn **Atmoce Grid Charge** on
+- at `01:00` → set **Atmoce Charge Power** to `2 °` and turn **Atmoce Grid Charge** on
 - at `06:00` → turn **Atmoce Grid Charge** off
-- at `13:00` → set **Atmoce Grid Charge Power** to `4.5 °` and turn **Atmoce Grid Charge** on
+- at `13:00` → set **Atmoce Charge Power** to `4.5 °` and turn **Atmoce Grid Charge** on
 - at `15:00` → turn **Atmoce Grid Charge** off
 
 ### Important notes
