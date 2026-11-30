@@ -35,10 +35,19 @@ This plugin connects to the Atmoce Cloud web API, automatically logs in, discove
 
 | Accessory | HomeKit service | Atmoce field | Unit |
 |---|---|---|---|
-| Battery | Battery | `storageSoe` | `%` |
-| Solar Production | LightSensor | `generationPower` | W, exposed as lux |
-| House Consumption | LightSensor | `consumptionPower` | W, exposed as lux |
-| Grid Flow | LightSensor | `abs(gridPower)` | W, exposed as lux |
+| Atmoce Battery | Outlet + Battery | `storageSoe`, `storageStatusName` | `%`. The outlet is **on** when the battery level is at or above `batteryChargedThresholdPercent` |
+| Atmoce Battery Level | HumiditySensor | `storageSoe` | `%`, exposed as relative humidity |
+| Atmoce Solar Production | LightSensor | `generationPower` | W, exposed as lux |
+| Atmoce House Consumption | LightSensor | `consumptionPower` | W, exposed as lux |
+| Atmoce Grid Import | LightSensor | `gridPower` when positive | W, exposed as lux |
+| Atmoce Grid Export | LightSensor | `gridPower` when negative (absolute value) | W, exposed as lux |
+| Atmoce Battery Charge | LightSensor | `storagePower` while charging | W, exposed as lux |
+| Atmoce Battery Discharge | LightSensor | `storagePower` while discharging | W, exposed as lux |
+| Atmoce Grid Charge | Switch | Modbus forced charge | On = force charging from the grid. Only if `enableForcedCharge` is `true` |
+
+The four battery accessories (Battery, Battery Level, Battery Charge, Battery Discharge) are not created if `showBattery` is `false`.
+
+> HomeKit may place new accessories in another room than the others (for example "Default Room"): if you cannot see one, look in the other rooms.
 
 ### Grid power interpretation
 
