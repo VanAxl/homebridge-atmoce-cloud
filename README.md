@@ -44,6 +44,7 @@ This plugin connects to the Atmoce Cloud web API, automatically logs in, discove
 | Atmoce Battery Charge | LightSensor | `storagePower` while charging | W, exposed as lux |
 | Atmoce Battery Discharge | LightSensor | `storagePower` while discharging | W, exposed as lux |
 | Atmoce Grid Charge | Switch | Modbus forced charge | On = force charging from the grid. Only if `enableForcedCharge` is `true` |
+| Atmoce Grid Charge Power | Thermostat | Modbus forced charge power | Target = charge power, current = measured battery charge power. `1 °C` = `1 kW`. Only if `enableForcedCharge` is `true` |
 
 The four battery accessories (Battery, Battery Level, Battery Charge, Battery Discharge) are not created if `showBattery` is `false`.
 
@@ -138,7 +139,8 @@ sudo systemctl restart homebridge
 | `enableForcedCharge` | No | Set to `true` to add the **Atmoce Grid Charge** switch. Default: `false` |
 | `gatewayHost` | If forced charge | Local IP address of your Atmoce gateway (e.g. `192.168.1.50`) |
 | `gatewayPort` | No | Modbus TCP port. Default: `502` |
-| `forcedChargePowerKw` | No | Power drawn from the grid while force charging, in kW. Default: `3`, max `7` |
+| `forcedChargePowerKw` | No | **Initial** forced charge power in kW. Default: `3`. It can then be changed from the Home app with the **Atmoce Grid Charge Power** thermostat, and the last value is remembered |
+| `forcedChargeMaxPowerKw` | No | Upper limit of the power setpoint in the Home app, in kW. Default: `5`, max `7` |
 | `forcedChargeTargetSocPercent` | No | The forced charge stops when the battery reaches this level. Default: `80` |
 | `forcedChargeMaxDurationMinutes` | No | Safety limit enforced by the gateway itself. Default: `360` (max `1440`) |
 | `showBattery` | No | Set to `false` to hide all battery accessories (battery, level, charge, discharge). Default: `true` |
@@ -174,22 +176,35 @@ nc -vz 192.168.1.50 502
   "enableForcedCharge": true,
   "gatewayHost": "192.168.1.50",
   "forcedChargePowerKw": 3,
+  "forcedChargeMaxPowerKw": 5,
   "forcedChargeTargetSocPercent": 80,
   "forcedChargeMaxDurationMinutes": 360
 }
 ```
 
-### Off-peak automation
+### Charge power from the Home app
 
-Use two automations in the Home app, for example:
+The **Atmoce Grid Charge Power** accessory is a thermostat used as a power setpoint, because HomeKit has no power control:
 
-- at `01:00` → turn **Atmoce Grid Charge** on
+- **Target temperature** = charge power in kW (`3.5 °` means `3.5 kW`), from `0.5` to `forcedChargeMaxPowerKw`, in steps of `0.5`.
+- **Current temperature** = battery charge power measured by the plugin, in kW.
+- **Off / Heat** = the same as the **Atmoce Grid Charge** switch (Heat means force charging).
+
+The setpoint is remembered when Homebridge restarts. If you change it while a forced charge is running, the plugin sends the new power to the gateway right away. The target battery level (`forcedChargeTargetSocPercent`) stays in the plugin configuration.
+
+### Off-peak automations
+
+Use automations in the Home app. For example, with two off-peak periods and a different power for each:
+
+- at `01:00` → set **Atmoce Grid Charge Power** to `2 °` and turn **Atmoce Grid Charge** on
 - at `06:00` → turn **Atmoce Grid Charge** off
+- at `13:00` → set **Atmoce Grid Charge Power** to `4.5 °` and turn **Atmoce Grid Charge** on
+- at `15:00` → turn **Atmoce Grid Charge** off
 
 ### Important notes
 
 - The charge power **adds to your house consumption**. Keep `forcedChargePowerKw` low enough not to exceed the subscribed power of your electricity contract.
-- The power is set by this plugin, it does not use the "max grid charge power" configured in the Atmoce portal.
+- The power is set by this plugin (Home app thermostat), it does not use the "max grid charge power" configured in the Atmoce portal.
 - The charge stops when the battery reaches `forcedChargeTargetSocPercent`, or after `forcedChargeMaxDurationMinutes` (enforced by the gateway even if Homebridge stops).
 - The plugin never changes the work mode of your station (self-powered, AI or time-of-use) in the Atmoce portal.
 - Modbus TCP has no authentication: never expose the gateway port outside your local network.

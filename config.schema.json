@@ -59,12 +59,20 @@
         "maximum": 65535
       },
       "forcedChargePowerKw": {
-        "title": "Forced Charge Power (kW)",
+        "title": "Forced Charge Power - Initial Value (kW)",
         "type": "number",
         "default": 3,
-        "minimum": 0.1,
+        "minimum": 0.5,
         "maximum": 7,
-        "description": "Power drawn from the grid to charge the battery. It adds to your house consumption: keep it below your subscribed power."
+        "description": "Initial charge power. You can then change it from the Home app (thermostat 'Atmoce Grid Charge Power'); the last value is remembered."
+      },
+      "forcedChargeMaxPowerKw": {
+        "title": "Forced Charge Maximum Power (kW)",
+        "type": "number",
+        "default": 5,
+        "minimum": 0.5,
+        "maximum": 7,
+        "description": "Upper limit of the power setpoint in the Home app. The charge power adds to your house consumption: keep it below your subscribed power."
       },
       "forcedChargeTargetSocPercent": {
         "title": "Forced Charge Target Battery Level (%)",

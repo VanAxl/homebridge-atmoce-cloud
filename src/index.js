@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const axios = require('axios');
 const { AtmoceModbus } = require('./modbus');
 
@@ -32,8 +34,9 @@ class AtmoceAccessory {
 }
 
 class AtmoceCloudPlatform {
-  constructor(log, config) {
+  constructor(log, config, api) {
     this.log = log;
+    this.api = api;
     this.config = config || {};
 
     this.debugEnabled = this.config.debug === true;
@@ -54,10 +57,33 @@ class AtmoceCloudPlatform {
 
     // Forced grid charge (Modbus TCP, local). Disabled unless explicitly enabled.
     this.enableForcedCharge = this.config.enableForcedCharge === true;
-    this.forcedChargePowerKw = Math.min(
-      Math.max(Number(this.config.forcedChargePowerKw || 3), 0.1),
+    // Upper bound of the power setpoint (HomeKit thermostat range), to protect
+    // the subscribed power of the electricity contract.
+    this.forcedChargeMaxPowerKw = Math.min(
+      Math.max(Number(this.config.forcedChargeMaxPowerKw || 5), 0.5),
       7
     );
+    // forcedChargePowerKw is the initial value; the HomeKit thermostat changes
+    // it afterwards and the last value is remembered across restarts.
+    this.forcedChargePowerKw = this.clampPower(
+      Number(this.config.forcedChargePowerKw || 3)
+    );
+    this.powerStateFile = null;
+    try {
+      if (api && api.user && api.user.persistPath) {
+        this.powerStateFile = path.join(
+          api.user.persistPath(),
+          'homebridge-atmoce-cloud-forced-charge.json'
+        );
+        const saved = JSON.parse(fs.readFileSync(this.powerStateFile, 'utf8'));
+        if (Number.isFinite(Number(saved.powerKw))) {
+          this.forcedChargePowerKw = this.clampPower(Number(saved.powerKw));
+        }
+      }
+    } catch (e) {
+      // No saved value yet: keep the configured one.
+    }
+    this.currentChargeKw = 0;
     this.forcedChargeTargetSoc = Math.min(
       Math.max(Number(this.config.forcedChargeTargetSocPercent || 80), 1),
       100
@@ -101,6 +127,11 @@ class AtmoceCloudPlatform {
     this.debug(
       `batteryChargedThresholdPercent=${this.batteryChargedThresholdPercent}`
     );
+  }
+
+  clampPower(kw) {
+    const stepped = Math.round(kw * 2) / 2;
+    return Math.min(Math.max(stepped, 0.5), this.forcedChargeMaxPowerKw);
   }
 
   debug(message) {
@@ -184,6 +215,41 @@ class AtmoceCloudPlatform {
       accessories.push(
         new AtmoceAccessory('Atmoce Grid Charge', gridChargeService)
       );
+
+      // Thermostat used as a power setpoint: the target "temperature" is the
+      // charge power in kW, the current "temperature" is the measured battery
+      // charge power in kW, and Off/Heat mirrors the switch.
+      const powerService = new Service.Thermostat('Atmoce Grid Charge Power');
+      powerService
+        .getCharacteristic(Characteristic.TargetTemperature)
+        .setProps({
+          minValue: 0.5,
+          maxValue: this.forcedChargeMaxPowerKw,
+          minStep: 0.5,
+        })
+        .onGet(() => this.forcedChargePowerKw)
+        .onSet((value) => this.setForcedChargePower(Number(value)));
+      powerService
+        .getCharacteristic(Characteristic.CurrentTemperature)
+        .setProps({ minValue: 0, maxValue: 100, minStep: 0.1 })
+        .onGet(() => this.currentChargeKw);
+      powerService
+        .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+        .setProps({ validValues: [0, 1] })
+        .onGet(() => (this.forcedChargeActive ? 1 : 0))
+        .onSet((value) => this.setForcedCharge(Number(value) === 1));
+      powerService
+        .getCharacteristic(Characteristic.CurrentHeatingCoolingState)
+        .setProps({ validValues: [0, 1] })
+        .onGet(() => (this.forcedChargeActive ? 1 : 0));
+      powerService.updateCharacteristic(
+        Characteristic.TargetTemperature,
+        this.forcedChargePowerKw
+      );
+      this.services.gridChargePower = powerService;
+      accessories.push(
+        new AtmoceAccessory('Atmoce Grid Charge Power', powerService)
+      );
     }
 
     this.debug(`Publishing ${accessories.length} accessories to Homebridge`);
@@ -215,10 +281,51 @@ class AtmoceCloudPlatform {
         await this.modbus.stopForcedCharge();
         this.forcedChargeActive = false;
       }
+      this.publishForcedChargeState();
     } catch (e) {
       this.log.error('Forced grid charge command failed: ' + e.message);
       throw e;
     }
+  }
+
+  async setForcedChargePower(kw) {
+    const power = this.clampPower(kw);
+    this.forcedChargePowerKw = power;
+    this.log(`Forced charge power set to ${power} kW`);
+
+    try {
+      if (this.powerStateFile) {
+        fs.writeFileSync(
+          this.powerStateFile,
+          JSON.stringify({ powerKw: power })
+        );
+      }
+    } catch (e) {
+      this.log.error('Unable to save forced charge power: ' + e.message);
+    }
+
+    this.services.gridChargePower.updateCharacteristic(
+      Characteristic.TargetTemperature,
+      power
+    );
+
+    // A charge in progress picks the new power up by re-issuing the command.
+    if (this.forcedChargeActive) {
+      await this.setForcedCharge(true);
+    }
+  }
+
+  publishForcedChargeState() {
+    const on = this.forcedChargeActive === true;
+    this.services.gridCharge.updateCharacteristic(Characteristic.On, on);
+    this.services.gridChargePower.updateCharacteristic(
+      Characteristic.TargetHeatingCoolingState,
+      on ? 1 : 0
+    );
+    this.services.gridChargePower.updateCharacteristic(
+      Characteristic.CurrentHeatingCoolingState,
+      on ? 1 : 0
+    );
   }
 
   // Keeps the HomeKit switch in sync with the gateway, and releases the battery
@@ -239,10 +346,7 @@ class AtmoceCloudPlatform {
       }
 
       this.forcedChargeActive = state.forcedCharging;
-      this.services.gridCharge.updateCharacteristic(
-        Characteristic.On,
-        state.forcedCharging
-      );
+      this.publishForcedChargeState();
     } catch (e) {
       this.log.error('Modbus sync failed: ' + e.message);
     }
@@ -516,6 +620,17 @@ class AtmoceCloudPlatform {
       this.services.batteryLevel.setCharacteristic(
         Characteristic.CurrentRelativeHumidity,
         Math.max(0, Math.min(100, batterySoc))
+      );
+    }
+
+    if (this.services.gridChargePower) {
+      this.currentChargeKw = Math.min(
+        Math.round((batteryCharge / 1000) * 10) / 10,
+        100
+      );
+      this.services.gridChargePower.updateCharacteristic(
+        Characteristic.CurrentTemperature,
+        this.currentChargeKw
       );
     }
 
