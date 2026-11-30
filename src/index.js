@@ -347,6 +347,14 @@ class AtmoceCloudPlatform {
 
       this.forcedChargeActive = state.forcedCharging;
       this.publishForcedChargeState();
+
+      // Measured charge power, read locally from the gateway (negative = charging).
+      this.currentChargeKw =
+        Math.round((Math.max(0, -state.batteryPowerW) / 1000) * 10) / 10;
+      this.services.gridChargePower.updateCharacteristic(
+        Characteristic.CurrentTemperature,
+        this.currentChargeKw
+      );
     } catch (e) {
       this.log.error('Modbus sync failed: ' + e.message);
     }
@@ -620,17 +628,6 @@ class AtmoceCloudPlatform {
       this.services.batteryLevel.setCharacteristic(
         Characteristic.CurrentRelativeHumidity,
         Math.max(0, Math.min(100, batterySoc))
-      );
-    }
-
-    if (this.services.gridChargePower) {
-      this.currentChargeKw = Math.min(
-        Math.round((batteryCharge / 1000) * 10) / 10,
-        100
-      );
-      this.services.gridChargePower.updateCharacteristic(
-        Characteristic.CurrentTemperature,
-        this.currentChargeKw
       );
     }
 

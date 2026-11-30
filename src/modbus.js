@@ -6,6 +6,7 @@ const net = require('net');
 const REG = {
   BATTERY_STATUS: 60067, // 1=charging 2=discharging 99=idle
   BATTERY_MODE: 60068, // 1=self use 2=TOU 10=remote
+  BATTERY_POWER: 60071, // int32, W, negative = charging
   BATTERY_SOC: 60095, // %
   COMM_CONTROL_MODE: 60301, // 0=local 1=remote
   FORCED_CMD: 60310, // 0=force charge 1=force discharge 2=exit
@@ -133,8 +134,12 @@ class AtmoceModbus {
       const [mode] = await m.readRegisters(REG.BATTERY_MODE, 1);
       const [remote] = await m.readRegisters(REG.COMM_CONTROL_MODE, 1);
       const [cmd] = await m.readRegisters(REG.FORCED_CMD, 1);
+      const [hi, lo] = await m.readRegisters(REG.BATTERY_POWER, 2);
+      const raw = ((hi << 16) | lo) >>> 0;
+      const batteryPowerW = raw >= 0x80000000 ? raw - 0x100000000 : raw;
       return {
         soc,
+        batteryPowerW,
         mode,
         remote,
         // Forced charge is active when the gateway is under remote control
