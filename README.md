@@ -27,6 +27,7 @@ This plugin connects to the Atmoce Cloud web API, automatically logs in, discove
   - House consumption
   - Grid flow
   - Battery
+- Optional **forced grid charge** switch (local Modbus TCP), for example to charge the battery during off-peak hours
 
 ---
 
@@ -125,9 +126,66 @@ sudo systemctl restart homebridge
 | `stationName` | No | Station name to select if several stations exist |
 | `stationId` | No | Manual station ID. If set, station discovery is skipped |
 | `pollIntervalSeconds` | No | Refresh interval. Default: `60`, minimum recommended: `30` |
+| `enableForcedCharge` | No | Set to `true` to add the **Atmoce Grid Charge** switch. Default: `false` |
+| `gatewayHost` | If forced charge | Local IP address of your Atmoce gateway (e.g. `192.168.1.50`) |
+| `gatewayPort` | No | Modbus TCP port. Default: `502` |
+| `forcedChargePowerKw` | No | Power drawn from the grid while force charging, in kW. Default: `3`, max `7` |
+| `forcedChargeTargetSocPercent` | No | The forced charge stops when the battery reaches this level. Default: `80` |
+| `forcedChargeMaxDurationMinutes` | No | Safety limit enforced by the gateway itself. Default: `360` (max `1440`) |
 | `showBattery` | No | Set to `false` to hide all battery accessories (battery, level, charge, discharge). Default: `true` |
 | `lowBatteryThresholdPercent` | No | Battery level considered low. Default: `20` |
 | `debug` | No | To display debug log in the homebridge console. Default: `No` |
+
+---
+
+## Forced grid charge (optional)
+
+The plugin can add an **Atmoce Grid Charge** switch to HomeKit. Turning it on forces the battery to charge from the grid, which is useful to take advantage of off-peak electricity prices when there is little sun (winter). Turning it off, or reaching the target level, gives control back to the battery (self-use / AI / time-of-use mode, as set in Atmoce Cloud).
+
+This feature talks to the gateway **locally over Modbus TCP**, not through the Atmoce Cloud.
+
+### Requirements
+
+1. **Enable Modbus TCP in the ATMOZEN app** (port `502`, no authentication). If you cannot find the setting, ask your installer.
+2. The gateway must be reachable from the machine running Homebridge (same local network). Give it a fixed IP address in your router.
+3. Check that the port answers from the Homebridge machine:
+
+```bash
+nc -vz 192.168.1.50 502
+```
+
+### Configuration
+
+```json
+{
+  "platform": "AtmoceCloud",
+  "name": "Atmoce Home",
+  "username": "your@email.com",
+  "encryptedPassword": "BASE64_PASSWORD",
+  "enableForcedCharge": true,
+  "gatewayHost": "192.168.1.50",
+  "forcedChargePowerKw": 3,
+  "forcedChargeTargetSocPercent": 80,
+  "forcedChargeMaxDurationMinutes": 360
+}
+```
+
+### Off-peak automation
+
+Use two automations in the Home app, for example:
+
+- at `01:00` → turn **Atmoce Grid Charge** on
+- at `06:00` → turn **Atmoce Grid Charge** off
+
+### Important notes
+
+- The charge power **adds to your house consumption**. Keep `forcedChargePowerKw` low enough not to exceed the subscribed power of your electricity contract.
+- The power is set by this plugin, it does not use the "max grid charge power" configured in the Atmoce portal.
+- The charge stops when the battery reaches `forcedChargeTargetSocPercent`, or after `forcedChargeMaxDurationMinutes` (enforced by the gateway even if Homebridge stops).
+- The plugin never changes the work mode of your station (self-powered, AI or time-of-use) in the Atmoce portal.
+- Modbus TCP has no authentication: never expose the gateway port outside your local network.
+- Tested on an Atmoce MC100 gateway, firmware `01.01.00.29.03`. Other gateways and firmwares may behave differently: use at your own risk.
+- The Modbus register map comes from the Atmoce Modbus documentation, as also used by [pacorola/Atmoce_battery_HA](https://github.com/pacorola/Atmoce_battery_HA) (MIT).
 
 ---
 
@@ -368,6 +426,7 @@ Re-run the `base64` command with your new password and update `encryptedPassword
 ## Known limitations
 
 - Power values are exposed as LightSensor values due to HomeKit limitations.
+- Forced charge requires Modbus TCP to be enabled on the gateway and reachable on the local network.
 - Station discovery may not work for all Atmoce regions/accounts.
 - The plugin uses Atmoce web portal endpoints, not the official public Cloud API with `app_key` / `app_secret`.
 - If Atmoce changes its web API, the plugin may need to be updated.

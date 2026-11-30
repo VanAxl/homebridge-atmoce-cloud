@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { AtmoceModbus } = require('./modbus');
 
 let Service;
 let Characteristic;
@@ -51,6 +52,35 @@ class AtmoceCloudPlatform {
 
     this.showBattery = this.config.showBattery !== false;
 
+    // Forced grid charge (Modbus TCP, local). Disabled unless explicitly enabled.
+    this.enableForcedCharge = this.config.enableForcedCharge === true;
+    this.forcedChargePowerKw = Math.min(
+      Math.max(Number(this.config.forcedChargePowerKw || 3), 0.1),
+      7
+    );
+    this.forcedChargeTargetSoc = Math.min(
+      Math.max(Number(this.config.forcedChargeTargetSocPercent || 80), 1),
+      100
+    );
+    this.forcedChargeMaxDurationMinutes = Math.min(
+      Math.max(Number(this.config.forcedChargeMaxDurationMinutes || 360), 1),
+      1440
+    );
+    this.modbus = null;
+    if (this.enableForcedCharge) {
+      if (this.config.gatewayHost) {
+        this.modbus = new AtmoceModbus({
+          host: String(this.config.gatewayHost),
+          port: Number(this.config.gatewayPort || 502),
+        });
+      } else {
+        this.log.error(
+          'enableForcedCharge is true but gatewayHost is missing: forced charge disabled'
+        );
+        this.enableForcedCharge = false;
+      }
+    }
+
     this.pollIntervalSeconds = Math.max(
       Number(this.config.pollIntervalSeconds || 60),
       30
@@ -64,6 +94,9 @@ class AtmoceCloudPlatform {
     this.debug(`stationName=${this.stationName}`);
     this.debug(`pollIntervalSeconds=${this.pollIntervalSeconds}`);
     this.debug(`showBattery=${this.showBattery}`);
+    this.debug(
+      `enableForcedCharge=${this.enableForcedCharge} power=${this.forcedChargePowerKw}kW targetSoc=${this.forcedChargeTargetSoc}% maxDuration=${this.forcedChargeMaxDurationMinutes}min`
+    );
     this.debug(`lowBatteryThresholdPercent=${this.lowBatteryThresholdPercent}`);
     this.debug(
       `batteryChargedThresholdPercent=${this.batteryChargedThresholdPercent}`
@@ -140,6 +173,19 @@ class AtmoceCloudPlatform {
       this.debug('Battery accessories disabled (showBattery=false)');
     }
 
+    if (this.enableForcedCharge) {
+      const gridChargeService = new Service.Switch('Atmoce Grid Charge');
+      gridChargeService
+        .getCharacteristic(Characteristic.On)
+        .onGet(() => this.forcedChargeActive === true)
+        .onSet((value) => this.setForcedCharge(value));
+      this.services.gridCharge = gridChargeService;
+      this.forcedChargeActive = false;
+      accessories.push(
+        new AtmoceAccessory('Atmoce Grid Charge', gridChargeService)
+      );
+    }
+
     this.debug(`Publishing ${accessories.length} accessories to Homebridge`);
     accessories.forEach((a) => this.debug(`Accessory created: ${a.name}`));
 
@@ -150,6 +196,56 @@ class AtmoceCloudPlatform {
 
     this.debug(`Scheduling refresh every ${this.pollIntervalSeconds} seconds`);
     setInterval(() => this.refresh(), this.pollIntervalSeconds * 1000);
+  }
+
+  async setForcedCharge(value) {
+    try {
+      if (value) {
+        this.log(
+          `Starting forced grid charge: ${this.forcedChargePowerKw} kW, target ${this.forcedChargeTargetSoc}%, max ${this.forcedChargeMaxDurationMinutes} min`
+        );
+        await this.modbus.startForcedCharge({
+          powerKw: this.forcedChargePowerKw,
+          targetSoc: this.forcedChargeTargetSoc,
+          durationMinutes: this.forcedChargeMaxDurationMinutes,
+        });
+        this.forcedChargeActive = true;
+      } else {
+        this.log('Stopping forced grid charge (battery back in normal mode)');
+        await this.modbus.stopForcedCharge();
+        this.forcedChargeActive = false;
+      }
+    } catch (e) {
+      this.log.error('Forced grid charge command failed: ' + e.message);
+      throw e;
+    }
+  }
+
+  // Keeps the HomeKit switch in sync with the gateway, and releases the battery
+  // once the target SOC is reached (the gateway can stay in remote mode).
+  async syncForcedCharge() {
+    if (!this.modbus) return;
+
+    try {
+      const state = await this.modbus.readForcedChargeState();
+      this.debug(`Modbus state: ${JSON.stringify(state)}`);
+
+      if (state.forcedCharging && state.soc >= this.forcedChargeTargetSoc) {
+        this.log(
+          `Target SOC reached (${state.soc}%), stopping forced grid charge`
+        );
+        await this.modbus.stopForcedCharge();
+        state.forcedCharging = false;
+      }
+
+      this.forcedChargeActive = state.forcedCharging;
+      this.services.gridCharge.updateCharacteristic(
+        Characteristic.On,
+        state.forcedCharging
+      );
+    } catch (e) {
+      this.log.error('Modbus sync failed: ' + e.message);
+    }
   }
 
   prepareOutlet(service) {
@@ -357,6 +453,10 @@ class AtmoceCloudPlatform {
       );
     } catch (e) {
       this.log.error('Atmoce refresh failed: ' + e.message);
+    }
+
+    if (this.enableForcedCharge) {
+      await this.syncForcedCharge();
     }
   }
 

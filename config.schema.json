@@ -40,6 +40,47 @@
         "default": true,
         "description": "Uncheck if you have no battery or do not want battery accessories in HomeKit."
       },
+      "enableForcedCharge": {
+        "title": "Enable Forced Grid Charge Switch",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a HomeKit switch that forces the battery to charge from the grid (local Modbus TCP). Requires Modbus TCP to be enabled on the gateway."
+      },
+      "gatewayHost": {
+        "title": "Gateway IP Address",
+        "type": "string",
+        "description": "Local IP address of the Atmoce gateway (e.g. 192.168.1.50). Required for forced grid charge."
+      },
+      "gatewayPort": {
+        "title": "Gateway Modbus Port",
+        "type": "integer",
+        "default": 502,
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "forcedChargePowerKw": {
+        "title": "Forced Charge Power (kW)",
+        "type": "number",
+        "default": 3,
+        "minimum": 0.1,
+        "maximum": 7,
+        "description": "Power drawn from the grid to charge the battery. It adds to your house consumption: keep it below your subscribed power."
+      },
+      "forcedChargeTargetSocPercent": {
+        "title": "Forced Charge Target Battery Level (%)",
+        "type": "integer",
+        "default": 80,
+        "minimum": 1,
+        "maximum": 100
+      },
+      "forcedChargeMaxDurationMinutes": {
+        "title": "Forced Charge Maximum Duration (minutes)",
+        "type": "integer",
+        "default": 360,
+        "minimum": 1,
+        "maximum": 1440,
+        "description": "Safety limit: the gateway stops the forced charge after this time even if Homebridge stops."
+      },
       "lowBatteryThresholdPercent": {
         "title": "Low Battery Threshold Percent",
         "type": "integer",
